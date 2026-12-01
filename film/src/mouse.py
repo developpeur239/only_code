@@ -184,40 +184,122 @@ def curve(name, pts, radii, mat, bevel=.001, res=6):
     return ob
 
 
-def build(fur=True, children=4):
-    random.seed(5)
-    skin, earm, eyem = skin_pink(), ear_mat(), eye_mat(); fur_mat(); wm = whisker_mat()
-    root = bpy.data.objects.new('mouse', None); bpy.context.collection.objects.link(root)
-    parts = [body_mesh()]
-    if fur:
-        add_fur(parts[0], children=children)
-    for i, (c, s) in enumerate(zip(EARS, (-1, 1))):
-        parts.append(ear('mouse_ear%d' % i, c, s, earm))
-    for i, c in enumerate(EYES):
-        parts.append(sphere('mouse_eye%d' % i, .0021, c, eyem, (1, .9, 1)))
-    parts.append(sphere('mouse_nose', .0014, (0, -.0383, .0172), skin, (1.1, .9, .85)))
-    # paws: small fingers splayed on the ground
-    for sx in (-1, 1):
-        for k in range(4):
-            a = math.radians(-30 + 20 * k)
-            parts.append(sphere('mouse_fpaw', .0008, (sx * .0042 + math.sin(a) * .0016 * sx, -.0175 - math.cos(a) * .0016, .0008), skin, (1, 1.6, .7)))
-        parts.append(sphere('mouse_hfoot', .0018, (sx * .0085, .0145, .0009), skin, (.9, 3.0, .5)))
-    # the tail: a long curl lying on the ground
-    pts, radii = [], []
+# the skeleton, in the mouse frame: name -> (head, tail, parent)
+BONES = {
+    'hips':  ((0, .017, .012), (0, .004, .0135), None),
+    'spine': ((0, .004, .0135), (0, -.008, .0155), 'hips'),
+    'chest': ((0, -.008, .0155), (0, -.016, .0185), 'spine'),
+    'head':  ((0, -.016, .0185), (0, -.037, .0168), 'chest'),
+    'arm.L': ((.0042, -.013, .0095), (.0042, -.0168, .0008), 'chest'),
+    'arm.R': ((-.0042, -.013, .0095), (-.0042, -.0168, .0008), 'chest'),
+    'leg.L': ((.0068, .011, .009), (.0085, .015, .0008), 'hips'),
+    'leg.R': ((-.0068, .011, .009), (-.0085, .015, .0008), 'hips'),
+}
+BODY_BONES = ['hips', 'spine', 'chest', 'head', 'arm.L', 'arm.R', 'leg.L', 'leg.R']
+
+
+def tail_points():
+    pts = []
     for k in range(9):
         t = k / 8
         a = 1.2 * t * t
-        pts.append((.012 * math.sin(a) * t * 2.2, .022 + .062 * t - .015 * t * t, .0045 * (1 - t) + .0007))
-        radii.append(1.0 - .78 * t)
-    parts.append(curve('mouse_tail', pts, radii, skin, .0016))
-    # whiskers: thin curves fanning out of the snout
-    for sx in (-1, 1):
+        pts.append(Vector((.012 * math.sin(a) * t * 2.2, .022 + .062 * t - .015 * t * t, .0045 * (1 - t) + .0007)))
+    pts.insert(0, Vector((0, .0175, .0075)))       # the root of the tail, inside the rump
+    return pts
+
+
+def seg_dist(p, a, b):
+    ab = b - a; t = max(0.0, min(1.0, (p - a).dot(ab) / ab.length_squared))
+    return (p - (a + ab * t)).length
+
+
+def skin(ob, bones, arm, power=6.0, keep=3):
+    """weights from the distance to each bone segment (inverse power, the closest few), and an armature modifier"""
+    for b in bones:
+        ob.vertex_groups.new(name=b)
+    segs = {b.name: (b.head_local, b.tail_local) for b in arm.data.bones if b.name in bones}
+    for v in ob.data.vertices:
+        w = sorted(((1.0 / max(seg_dist(v.co, *segs[n]), 1e-4) ** power, n) for n in bones), reverse=True)[:keep]
+        tot = sum(x for x, _ in w)
+        for x, n in w:
+            ob.vertex_groups[n].add([v.index], x / tot, 'REPLACE')
+    mod = ob.modifiers.new('rig', 'ARMATURE'); mod.object = arm
+    return mod
+
+
+def armature():
+    ad = bpy.data.armatures.new('mouse_rig'); arm = bpy.data.objects.new('mouse_rig', ad)
+    bpy.context.collection.objects.link(arm)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode='EDIT')
+    eb = ad.edit_bones
+    for n, (h, t, par) in BONES.items():
+        b = eb.new(n); b.head, b.tail = h, t
+        if par:
+            b.parent = eb[par]; b.use_connect = (Vector(eb[par].tail) - Vector(h)).length < 1e-6
+    pts = tail_points(); prev = 'hips'
+    for i in range(len(pts) - 1):
+        b = eb.new('tail%d' % i); b.head, b.tail = pts[i], pts[i + 1]; b.parent = eb[prev]; b.use_connect = i > 0; prev = b.name
+    bpy.ops.object.mode_set(mode='OBJECT')
+    for pb in arm.pose.bones:
+        pb.rotation_mode = 'XYZ'
+    return arm
+
+
+def bone_parent(ob, arm, bone):
+    """attach a rigid part to a bone without moving it"""
+    mw = ob.matrix_world.copy()
+    ob.parent = arm; ob.parent_type = 'BONE'; ob.parent_bone = bone
+    bpy.context.view_layer.update()
+    ob.matrix_world = mw
+
+
+def build(fur=True, children=4):
+    random.seed(5)
+    skin_m, earm, eyem = skin_pink(), ear_mat(), eye_mat(); fur_mat(); wm = whisker_mat()
+    root = bpy.data.objects.new('mouse', None); bpy.context.collection.objects.link(root)
+    arm = armature(); arm.parent = root
+    body = body_mesh(); body.parent = arm
+    skin(body, BODY_BONES, arm)                    # the rig deforms the body before the fur grows on it
+    if fur:
+        add_fur(body, children=children)
+    rigid = []
+    for i, (c, s_) in enumerate(zip(EARS, (-1, 1))):
+        rigid.append((ear('mouse_ear%d' % i, c, s_, earm), 'head'))
+    for i, c in enumerate(EYES):
+        rigid.append((sphere('mouse_eye%d' % i, .0021, c, eyem, (1, .9, 1)), 'head'))
+    rigid.append((sphere('mouse_nose', .0014, (0, -.0383, .0172), skin_m, (1.1, .9, .85)), 'head'))
+    for sx, side in ((-1, 'R'), (1, 'L')):
+        for k in range(4):     # fingers splayed at the end of each arm
+            a = math.radians(-30 + 20 * k)
+            rigid.append((sphere('mouse_fpaw', .0008, (sx * .0042 + math.sin(a) * .0016 * sx, -.0175 - math.cos(a) * .0016, .0008), skin_m, (1, 1.6, .7)), 'arm.' + side))
+        rigid.append((sphere('mouse_hfoot', .0018, (sx * .0085, .0145, .0009), skin_m, (.9, 3.0, .5)), 'leg.' + side))
+    for sx in (-1, 1):          # whiskers fanning out of the snout
         for k in range(6):
             a = math.radians(-25 + 11 * k + random.uniform(-4, 4)); L = random.uniform(.014, .02)
             o = Vector((sx * .0028, -.0345, .0165 + random.uniform(-.0008, .0008)))
             d = Vector((sx * math.cos(a) * .8, -.35, math.sin(a) * .5)).normalized()
             pts = [o, o + d * L * .5 + Vector((0, .002, 0)), o + d * L + Vector((0, .005, -.002))]
-            parts.append(curve('mouse_whisker', [tuple(p) for p in pts], (1, .6, .15), wm, .00005, 4))
-    for p in parts:
-        p.parent = root
+            rigid.append((curve('mouse_whisker', [tuple(p) for p in pts], (1, .6, .15), wm, .00005, 4), 'head'))
+    bpy.context.view_layer.update()
+    for ob, bone in rigid:
+        bone_parent(ob, arm, bone)
+    # the tail: a tapered tube turned into a mesh and skinned to the tail bones
+    pts = tail_points()
+    tc = curve('mouse_tail_c', [tuple(p) for p in pts], [1.0] + [1.0 - .8 * k / 8 for k in range(9)], None, .0016, 4)
+    dg = bpy.context.evaluated_depsgraph_get()
+    tm = bpy.data.meshes.new_from_object(tc.evaluated_get(dg)); bpy.data.objects.remove(tc)
+    tail = bpy.data.objects.new('mouse_tail', tm); bpy.context.collection.objects.link(tail); tm.materials.append(skin_m)
+    for p in tm.polygons:
+        p.use_smooth = True
+    tail.parent = arm
+    skin(tail, ['tail%d' % i for i in range(len(pts) - 1)], arm, power=4.0, keep=2)
     return root
+
+
+def pose(root, **rot):
+    """pose(root, head=(x, y, z) degrees, ...) on the mouse's bones"""
+    arm = [c for c in root.children if c.type == 'ARMATURE'][0]
+    for n, r in rot.items():
+        arm.pose.bones[n].rotation_euler = [math.radians(a) for a in r]
+    return arm
