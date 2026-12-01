@@ -40,7 +40,8 @@ def principled(name, base=(0.8, 0.8, 0.8), metal=0.0, rough=0.5, **kw):
     p.inputs['Metallic'].default_value = metal
     p.inputs['Roughness'].default_value = rough
     for k, v in kw.items():
-        p.inputs[k].default_value = v if not isinstance(v, tuple) else (*v, 1) if len(v) == 3 else v
+        rgba = p.inputs[k].type == 'RGBA'
+        p.inputs[k].default_value = (*v, 1) if rgba and isinstance(v, tuple) and len(v) == 3 else v
     return m
 
 
