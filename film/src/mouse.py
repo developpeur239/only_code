@@ -268,6 +268,13 @@ def build(fur=True, children=4):
         rigid.append((ear('mouse_ear%d' % i, c, s_, earm), 'head'))
     for i, c in enumerate(EYES):
         rigid.append((sphere('mouse_eye%d' % i, .0021, c, eyem, (1, .9, 1)), 'head'))
+    lid_m = principled('mouse_lid', base=(.2, .14, .1), rough=.6)
+    for i, c in enumerate(EYES):     # eyelids: a shell hung from the top of each eye, scaled in z to close it
+        bm = bmesh.new(); bmesh.ops.create_uvsphere(bm, u_segments=32, v_segments=16, radius=.00232)
+        bmesh.ops.translate(bm, vec=(0, 0, -.00232), verts=bm.verts)
+        lid = obj_from_bmesh('mouse_lid%d' % i, bm, lid_m, True)
+        lid.location = (c[0], c[1], c[2] + .00232); lid.scale = (1, 1, .02)
+        rigid.append((lid, 'head'))
     rigid.append((sphere('mouse_nose', .0014, (0, -.0383, .0172), skin_m, (1.1, .9, .85)), 'head'))
     for sx, side in ((-1, 'R'), (1, 'L')):
         for k in range(4):     # fingers splayed at the end of each arm
