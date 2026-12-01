@@ -15,9 +15,9 @@ def walnut():
     m = principled('walnut', rough=.32, **{'Coat Weight': .9, 'Coat Roughness': .08})
     nt = m.node_tree; p = nt.nodes['Principled BSDF']
     tc = node(nt, 'ShaderNodeTexCoord')
-    mp = node(nt, 'ShaderNodeMapping'); mp.inputs['Scale'].default_value = (14, 2.5, 14)
+    mp = node(nt, 'ShaderNodeMapping'); mp.inputs['Scale'].default_value = (1.5, 10, 10)
     nz = node(nt, 'ShaderNodeTexNoise', Scale=4.0, Detail=6.0, Roughness=.6)
-    wv = node(nt, 'ShaderNodeTexWave', Scale=4.0, Distortion=3.0, Detail=6.0, **{'Detail Scale': 1.5})
+    wv = node(nt, 'ShaderNodeTexWave', _bands_direction='Z', Scale=12.0, Distortion=7.0, Detail=6.0, **{'Detail Scale': 1.5})
     ramp = node(nt, 'ShaderNodeValToRGB')
     ramp.color_ramp.elements[0].color = (.045, .02, .009, 1); ramp.color_ramp.elements[1].color = (.11, .052, .024, 1)
     ramp.color_ramp.elements.new(.6).color = (.075, .034, .015, 1)
@@ -42,7 +42,15 @@ def steel():
 
 
 def velvet():
-    return principled('velvet', base=(.012, .05, .026), rough=1.0, **{'Sheen Weight': 1.0, 'Sheen Roughness': .35, 'Sheen Tint': (.55, .85, .6)})
+    m = principled('velvet', base=(.012, .05, .026), rough=1.0, **{'Sheen Weight': 1.0, 'Sheen Roughness': .3, 'Sheen Tint': (.5, .9, .6)})
+    nt = m.node_tree; p = nt.nodes['Principled BSDF']
+    nz = node(nt, 'ShaderNodeTexNoise', Scale=300.0, Detail=4.0)
+    cr = node(nt, 'ShaderNodeTexNoise', Scale=25.0, Detail=2.0)
+    mix = node(nt, 'ShaderNodeMix', _data_type='RGBA', A=(.008, .035, .018, 1), B=(.02, .07, .035, 1))
+    nt.links.new(cr.outputs['Fac'], mix.inputs['Factor']); nt.links.new(mix.outputs['Result'], p.inputs['Base Color'])
+    bump = node(nt, 'ShaderNodeBump', Strength=.3, Distance=.0002)
+    nt.links.new(nz.outputs['Fac'], bump.inputs['Height']); nt.links.new(bump.outputs['Normal'], p.inputs['Normal'])
+    return m
 
 
 def build(open_angle=105):
