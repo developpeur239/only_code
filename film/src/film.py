@@ -31,10 +31,10 @@ def table():
     m = principled('table_oak', rough=.45)
     nt = m.node_tree; p = nt.nodes['Principled BSDF']
     tc = node(nt, 'ShaderNodeTexCoord')
-    mp = node(nt, 'ShaderNodeMapping'); mp.inputs['Scale'].default_value = (4, 40, 4)
-    wv = node(nt, 'ShaderNodeTexWave', Scale=2.0, Distortion=6.0, Detail=3.0)
+    mp = node(nt, 'ShaderNodeMapping'); mp.inputs['Scale'].default_value = (1.5, 70, 6)   # long grain along x
+    wv = node(nt, 'ShaderNodeTexNoise', Scale=3.0, Detail=8.0, Roughness=.55)
     ramp = node(nt, 'ShaderNodeValToRGB')
-    ramp.color_ramp.elements[0].color = (.1, .05, .024, 1); ramp.color_ramp.elements[1].color = (.26, .14, .066, 1)
+    ramp.color_ramp.elements[0].color = (.09, .045, .022, 1); ramp.color_ramp.elements[1].color = (.24, .13, .062, 1)
     nt.links.new(tc.outputs['Object'], mp.inputs['Vector']); nt.links.new(mp.outputs[0], wv.inputs['Vector'])
     nt.links.new(wv.outputs['Fac'], ramp.inputs['Fac']); nt.links.new(ramp.outputs['Color'], p.inputs['Base Color'])
     box('table', (1.4, 1.0, .03), (0, .2, -.015), m, .002)
@@ -47,10 +47,10 @@ def window():
     box('mullion_v', (.025, .02, .78), (.05, .61, .3), frame)
     box('mullion_h', (1.12, .02, .025), (.05, .61, .33), frame)
     # snow: flakes fall in front of the glass the whole film long
-    snow = emission('snow', (.85, .9, 1.0), 1.2)
+    snow = emission('snow', (.85, .9, 1.0), .7)
     random.seed(3)
     for i in range(220):
-        s = random.uniform(.0018, .0045)
+        s = random.uniform(.0012, .003)
         x, y = random.uniform(-.5, .6), random.uniform(.52, .6)
         z0 = random.uniform(.0, 1.6); v = random.uniform(.035, .07)
         fl = box('flake', (s, s, s), (x, y, z0), snow)
@@ -71,7 +71,7 @@ def tree():
     for i in range(30):
         h = random.uniform(0, .55); a = random.uniform(0, 2 * math.pi); r = .2 * (1 - h / .6)
         m = emission('bulb%d' % i, random.choice(cols), 4.0)
-        b = cylinder('bulb', .006, .009, (.24 + r * math.cos(a), .5 + r * math.sin(a) * .4, .02 + h * .3), m, segs=12)
+        b = cylinder('bulb', .0028, .004, (.24 + r * math.cos(a), .5 + r * math.sin(a) * .4, .02 + h * .3), m, segs=12)
         bulbs.append((h, m))
     bulbs.sort(key=lambda b: b[0])   # light them from the bottom up
     return [m for _, m in bulbs]
@@ -84,6 +84,11 @@ def lights():
     f = bpy.context.object; f.data.energy = .7; f.data.size = .3; f.data.color = (1.0, .7, .45); look_at(f, (0, 0, .03))
     bpy.ops.object.light_add(type='AREA', location=(.15, .42, .24))
     r = bpy.context.object; r.data.energy = 2.5; r.data.size = .4; r.data.color = (.45, .6, 1.0); look_at(r, (0, 0, .03))
+    # a low warm fill from the camera side, so the mouse is not a silhouette outside the box or close up
+    bpy.ops.object.light_add(type='AREA', location=(.38, -.34, .16))
+    o = bpy.context.object; o.name = 'fill_out'; o.data.energy = 2.2; o.data.size = .25; o.data.color = (1.0, .68, .42); look_at(o, (.15, 0, .04))
+    bpy.ops.object.light_add(type='AREA', location=(.12, -.12, .22))
+    o = bpy.context.object; o.name = 'fill_in'; o.data.energy = .5; o.data.size = .12; o.data.color = (1.0, .72, .46); look_at(o, (0, .01, .045))
     w = bpy.data.worlds.new('w'); w.use_nodes = True
     w.node_tree.nodes['Background'].inputs[0].default_value = (.004, .006, .014, 1)
     bpy.context.scene.world = w
@@ -243,7 +248,7 @@ CAMS = {   # shot -> (start loc, end loc, start target, end target, lens, f-stop
     'souris':       ((.17, -.15, .19), (.155, -.138, .178), (.0, .012, .045), (.008, .014, .046), 45, 8.0),
     'reparations':  ((.11, -.065, .15), (.105, -.06, .145), (.008, .024, .042), (.012, .024, .043), 60, 10.0),
     'cle':          ((.2, -.26, .07), (.195, -.25, .068), (.128, .0, .03), (.128, .0, .03), 60, 7.0),
-    'stille_nacht': ((.03, -.4, .09), (.04, -.48, .105), (.1, .0, .045), (.1, .02, .05), 55, 5.6),
+    'stille_nacht': ((.05, -.4, .09), (.06, -.48, .105), (.12, .0, .045), (.12, .02, .05), 55, 5.6),
 }
 
 
@@ -310,10 +315,10 @@ def animate_box(kit, props, bulbs):
         if k is not None:
             f = F(fin[k]['t'])
             em.keyframe_insert('default_value', frame=f - 1)
-            em.default_value = 70.0; em.keyframe_insert('default_value', frame=f + 3)
+            em.default_value = 28.0; em.keyframe_insert('default_value', frame=f + 3)
         else:
             em.keyframe_insert('default_value', frame=F(23.9))
-            em.default_value = 70.0; em.keyframe_insert('default_value', frame=F(24.3))
+            em.default_value = 28.0; em.keyframe_insert('default_value', frame=F(24.3))
 
 
 OFF = (0, 0, -1.0)    # where the mouse waits when it is not in the shot
